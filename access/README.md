@@ -229,7 +229,6 @@ ORDER BY SendDate DESC;
 
 ## المزيد من المعلومات
 
-- [توثيق 4Jawaly API](https://4jawaly.com/api-docs)
+- [توثيق 4Jawaly API](../docs/jawaly-api.yaml)
 - [VBA Programming Guide](https://docs.microsoft.com/en-us/office/vba/api/overview/)
-- [الأسئلة الشائعة](../FAQ.md)
-- [رخصة المشروع](../LICENSE)
+- [دليل المطورين](../docs/developers.md)

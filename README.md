@@ -13,6 +13,8 @@
 
 **تكاملات أخرى** تشمل [Laravel](laravel/) و[Java](java/) و[Android Java وKotlin](android/) و[Swift](swift/) و[Objective-C](objc/) و[Ruby](ruby/) و[Access](access/) و[PowerBuilder](powerbuilder/) و[VB6](VB6/).
 
+تجد بقية روابط الأمثلة والمهارات ووصفات الأتمتة في [دليل المطورين](docs/developers.md).
+
 ## بدء الاستخدام
 
 1. أنشئ بيانات التطبيق من قسم **API Token** في [فورجوالي](https://www.4jawaly.com/). يتوفر [شرح بالفيديو](https://youtu.be/oTB6hLbJXPU?t=468).
