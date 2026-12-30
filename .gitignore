@@ -1,0 +1,33 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+*.user
+*.suo
+*.vbw
+.DS_Store
+.vs/
+.vscode/
+.idea/
+
+# Dependencies and build products
+node_modules/
+vendor/
+packages/
+bin/
+obj/
+target/
+build/
+.gradle/
+.build/
+DerivedData/
+__pycache__/
+*.py[cod]
+.venv/
+*.dll
+*.exe
+*.pdb
+*.class
+*.jar
+*.log
+*.tsbuildinfo
