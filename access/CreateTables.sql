@@ -1,8 +1,8 @@
 CREATE TABLE tblSMSLog (
     ID AUTOINCREMENT PRIMARY KEY,
-    Message TEXT,
-    Numbers TEXT,
-    Sender TEXT,
-    Response TEXT,
-    SendDate DATETIME
+    [Message] MEMO,
+    [Numbers] MEMO,
+    [Sender] TEXT(255),
+    [Response] MEMO,
+    [SendDate] DATETIME
 );

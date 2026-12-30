@@ -35,6 +35,13 @@ String ls_body, ls_response
 String ls_numbers[]
 Long ll_count, ll_i
 String ls_temp
+ib_success = False
+is_job_id = ""
+is_response = ""
+If Len(Trim(as_numbers)) = 0 Or Len(Trim(as_message)) = 0 Or Len(Trim(as_sender)) = 0 Then
+    is_last_error = "Enter sender, numbers and text"
+    Return -1
+End If
 
 // Split numbers
 ll_count = 1
@@ -46,6 +53,13 @@ Do While Pos(ls_temp, ",") > 0
 Loop
 ls_numbers[ll_count] = Trim(ls_temp)
 
+For ll_i = 1 To ll_count
+    If Len(ls_numbers[ll_i]) = 0 Then
+        is_last_error = "Empty phone number"
+        Return -1
+    End If
+Next
+
 // Build JSON body
 ls_body = of_build_json_body(ls_numbers, as_message, as_sender)
 
@@ -55,7 +69,7 @@ is_response = ls_response
 
 // Parse Response
 If Pos(Lower(ls_response), '"code":200') > 0 Or Pos(Lower(ls_response), '"code": 200') > 0 Then
-    ib_success = True
+
     
     // Extract job_id
     Long ll_start, ll_end
@@ -65,9 +79,14 @@ If Pos(Lower(ls_response), '"code":200') > 0 Or Pos(Lower(ls_response), '"code":
         ll_end = Pos(ls_response, ",", ll_start)
         If ll_end = 0 Then ll_end = Pos(ls_response, "}", ll_start)
         is_job_id = Trim(Mid(ls_response, ll_start, ll_end - ll_start))
-        is_job_id = Replace(is_job_id, '"', '')
+        is_job_id = of_replace_all(is_job_id, '"', '')
     End If
     
+    If Len(is_job_id) = 0 Or Lower(is_job_id) = "null" Then
+        is_last_error = "No job ID. Check the report before retrying."
+        Return -1
+    End If
+    ib_success = True
     Return 1
 Else
     ib_success = False
@@ -92,7 +111,14 @@ Return of_send_sms(as_number, as_message, as_sender)
 
 end function
 
-public function string of_build_json_body (string as_numbers[], string as_message, string as_sender);// Build JSON body for sending SMS
+public function string of_build_json_body (string as_numbers[], string as_message, string as_sender);For ll_i = 1 To ll_count
+    If Len(ls_numbers[ll_i]) = 0 Then
+        is_last_error = "Empty phone number"
+        Return -1
+    End If
+Next
+
+// Build JSON body for sending SMS
 
 String ls_json, ls_numbers_json
 Long ll_i, ll_upper
@@ -103,7 +129,7 @@ ll_upper = UpperBound(as_numbers)
 ls_numbers_json = "["
 For ll_i = 1 To ll_upper
     If ll_i > 1 Then ls_numbers_json += ","
-    ls_numbers_json += '"' + as_numbers[ll_i] + '"'
+    ls_numbers_json += '"' + of_json_escape(as_numbers[ll_i]) + '"'
 Next
 ls_numbers_json += "]"
 
@@ -111,9 +137,9 @@ ls_numbers_json += "]"
 ls_json = '{'
 ls_json += '"messages": ['
 ls_json += '{'
-ls_json += '"text": "' + as_message + '",'
+ls_json += '"text": "' + of_json_escape(as_message) + '",'
 ls_json += '"numbers": ' + ls_numbers_json + ','
-ls_json += '"sender": "' + as_sender + '"'
+ls_json += '"sender": "' + of_json_escape(as_sender) + '"'
 ls_json += '}'
 ls_json += ']'
 ls_json += '}'

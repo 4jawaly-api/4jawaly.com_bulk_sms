@@ -1,5 +1,5 @@
 ﻿Imports API_Example_VB.API_Example_VB
-Imports API_Example_VB.API_Example_VB.Models
+Imports API_Example_VB.API_Example.Models
 
 Public Class Form1
     Private Sub BtnConnect_Click(sender As Object, e As EventArgs) Handles BtnConnect.Click
@@ -12,7 +12,7 @@ Public Class Form1
             cmbSenderNames2.DataSource = activeSender
             MessageBox.Show("تم الاتصال بنجاح | Connected")
         Else
-            MessageBox.Show("لم ينم الاتصال | Can not connect")
+            MessageBox.Show("تعذر الاتصال | Connection failed")
         End If
     End Sub
 

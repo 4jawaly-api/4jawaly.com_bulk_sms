@@ -53,7 +53,7 @@ public function integer of_get_balance_filtered (integer ai_is_active, string as
 String ls_endpoint, ls_response
 
 // Build endpoint with parameters
-ls_endpoint = "account/area/packages?"
+ls_endpoint = "account/area/me/packages?"
 ls_endpoint += "page=" + String(ai_page)
 ls_endpoint += "&page_size=" + String(ai_page_size)
 ls_endpoint += "&is_active=" + String(ai_is_active)
@@ -100,7 +100,7 @@ Do While Pos(ls_temp, '"package_points"') > 0
     ll_end = Pos(ls_temp, ",", ll_start)
     If ll_end = 0 Then ll_end = Pos(ls_temp, "}", ll_start)
     ls_value = Trim(Mid(ls_temp, ll_start, ll_end - ll_start))
-    ls_value = Replace(ls_value, '"', '')
+    ls_value = of_replace_all(ls_value, '"', '')
     id_package_points[ll_count] = Dec(ls_value)
     ld_total += Dec(ls_value)
     
@@ -111,7 +111,7 @@ Do While Pos(ls_temp, '"package_points"') > 0
         ll_end = Pos(ls_temp, ",", ll_start)
         If ll_end = 0 Then ll_end = Pos(ls_temp, "}", ll_start)
         ls_value = Trim(Mid(ls_temp, ll_start, ll_end - ll_start))
-        ls_value = Replace(ls_value, '"', '')
+        ls_value = of_replace_all(ls_value, '"', '')
         id_package_current[ll_count] = Dec(ls_value)
         ld_current += Dec(ls_value)
     End If

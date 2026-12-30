@@ -1,193 +1,76 @@
 package sms.java;
 
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.net.URI;
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.stream.*;
-import org.json.JSONObject;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * فئة إرسال الرسائل النصية مع دعم الإرسال المتوازي
- * SMS Sender class with parallel sending support
- * متوازی بھیجنے کی سہولت کے ساتھ ایس ایم ایس بھیجنے والی کلاس
- */
-public class SMSSender {
-    private final HttpClient httpClient;
-    private final ExecutorService executor;
+/** Send in bounded parallel batches. A returned job ID confirms acceptance. */
+public class SMSSender implements AutoCloseable {
+    private static final int WORKERS = 5;
+    private final ExecutorService executor = Executors.newFixedThreadPool(WORKERS);
 
-    /**
-     * تهيئة المرسل
-     * Initialize sender
-     * بھیجنے والے کو شروع کریں
-     */
-    public SMSSender() {
-        this.httpClient = HttpClient.newHttpClient();
-        this.executor = Executors.newFixedThreadPool(5);
+    private static boolean blank(String value) { return value == null || value.isBlank(); }
+
+    private static JSONObject sendChunk(String message, String[] numbers, String sender) {
+        JSONObject sms = new JSONObject().put("text", message).put("sender", sender)
+            .put("numbers", new JSONArray(numbers));
+        JSONObject payload = new JSONObject().put("messages", new JSONArray().put(sms));
+        JSONObject result = new JSONObject().put("numbers", new JSONArray(numbers));
+        try {
+            JSONObject reply = JawalyApi.request("sms/send", payload);
+            JSONArray messages = reply.optJSONArray("messages");
+            JSONObject first = messages == null ? null : messages.optJSONObject(0);
+            if (first != null && !blank(first.optString("err_text")))
+                return result.put("error", first.getString("err_text"));
+            String job = reply.optString("job_id");
+            if (blank(job)) return result.put("error", "Missing job_id");
+            return result.put("job_id", job);
+        } catch (IOException | RuntimeException e) {
+            return result.put("error", blank(e.getMessage()) ? "Request failed" : e.getMessage());
+        }
     }
 
-    /**
-     * تقسيم المصفوفة إلى مجموعات
-     * Split array into chunks
-     * ایرے کو حصوں میں تقسیم کریں
-     */
-    private List<String[]> chunkArray(String[] array, int chunkSize) {
-        return IntStream.range(0, (array.length + chunkSize - 1) / chunkSize)
-            .mapToObj(i -> Arrays.copyOfRange(array, 
-                i * chunkSize, 
-                Math.min((i + 1) * chunkSize, array.length)))
-            .collect(Collectors.toList());
-    }
-
-    /**
-     * إرسال مجموعة من الأرقام
-     * Send a chunk of numbers
-     * نمبروں کا ایک حصہ بھیجیں
-     */
-    private CompletableFuture<JSONObject> sendChunk(String message, String[] numbers, String sender) {
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-                JSONObject jsonMessage = new JSONObject();
-                JSONArray messages = new JSONArray();
-                JSONObject messageObj = new JSONObject();
-                messageObj.put("text", message);
-                messageObj.put("numbers", numbers);
-                messageObj.put("sender", sender);
-                messages.put(messageObj);
-                jsonMessage.put("messages", messages);
-
-                HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(Config.getBaseUrl() + "account/area/sms/send"))
-                    .header("Accept", "application/json")
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", Config.getAuthHeader())
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonMessage.toString()))
-                    .build();
-
-                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-                
-                JSONObject result = new JSONObject();
-                result.put("statusCode", response.statusCode());
-                result.put("response", new JSONObject(response.body()));
-                result.put("numbers", numbers);
-                return result;
-            } catch (Exception e) {
-                JSONObject error = new JSONObject();
-                error.put("error", e.getMessage());
-                error.put("numbers", numbers);
-                return error;
-            }
-        }, executor);
-    }
-
-    /**
-     * إرسال رسائل SMS مع دعم الإرسال المتوازي
-     * Send SMS messages with parallel sending support
-     * متوازی بھیجنے کی سہولت کے ساتھ ایس ایم ایس پیغامات بھیجیں
-     * 
-     * @param message نص الرسالة | Message text | پیغام کا متن
-     * @param numbers مصفوفة الأرقام | Array of numbers | نمبروں کی ایرے
-     * @param sender اسم المرسل | Sender name | بھیجنے والے کا نام
-     * @return نتيجة الإرسال | Sending result | بھیجنے کا نتیجہ
-     */
     public JSONObject sendSMS(String message, String[] numbers, String sender) {
-        try {
-            // تحديد حجم المجموعة | Determine chunk size | حصے کا سائز متعین کریں
-            int chunkSize;
-            if (numbers.length <= 5) {
-                chunkSize = numbers.length;
-            } else if (numbers.length <= 100) {
-                chunkSize = (numbers.length + 4) / 5;
-            } else {
-                chunkSize = 100;
+        if (blank(message) || blank(sender) || numbers == null || numbers.length == 0 ||
+            Arrays.stream(numbers).anyMatch(SMSSender::blank)) {
+            return new JSONObject().put("success", false)
+                .put("error", "Message, sender and recipients are required");
+        }
+        int count = numbers.length;
+        int size = count <= 5 ? count : count <= 100 ? (count + WORKERS - 1) / WORKERS : 100;
+        int failed = 0;
+        JSONArray jobs = new JSONArray();
+        JSONObject errors = new JSONObject();
+        // Limit outstanding work as well as the number of concurrent connections.
+        for (int start = 0; start < count;) {
+            List<CompletableFuture<JSONObject>> batch = new ArrayList<>();
+            for (int i = 0; i < WORKERS && start < count; i++) {
+                int end = start + Math.min(size, count - start);
+                String[] chunk = Arrays.copyOfRange(numbers, start, end);
+                batch.add(CompletableFuture.supplyAsync(() -> sendChunk(message, chunk, sender), executor));
+                start = end;
             }
-
-            // تقسيم الأرقام | Split numbers | نمبروں کو تقسیم کریں
-            List<String[]> chunks = chunkArray(numbers, chunkSize);
-
-            // إرسال متوازي | Parallel sending | متوازی بھیجنا
-            List<CompletableFuture<JSONObject>> futures = chunks.stream()
-                .map(chunk -> sendChunk(message, chunk, sender))
-                .collect(Collectors.toList());
-
-            // انتظار النتائج | Wait for results | نتائج کا انتظار کریں
-            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-
-            // تجميع النتائج | Aggregate results | نتائج کو یکجا کریں
-            JSONObject result = new JSONObject();
-            result.put("success", true);
-            result.put("total_success", 0);
-            result.put("total_failed", 0);
-            JSONArray jobIds = new JSONArray();
-            JSONObject errors = new JSONObject();
-
-            for (CompletableFuture<JSONObject> future : futures) {
-                JSONObject chunkResult = future.get();
-                String[] chunkNumbers = chunkResult.getJSONArray("numbers").toList().toArray(new String[0]);
-
-                if (chunkResult.has("statusCode") && chunkResult.getInt("statusCode") == 200) {
-                    JSONObject response = chunkResult.getJSONObject("response");
-                    if (!response.getJSONArray("messages").getJSONObject(0).has("err_text")) {
-                        result.put("total_success", result.getInt("total_success") + chunkNumbers.length);
-                        if (response.has("job_id")) {
-                            jobIds.put(response.getString("job_id"));
-                        }
-                    } else {
-                        String errorText = response.getJSONArray("messages").getJSONObject(0).getString("err_text");
-                        addError(errors, errorText, chunkNumbers);
-                        result.put("total_failed", result.getInt("total_failed") + chunkNumbers.length);
-                    }
-                } else {
-                    String errorMessage = chunkResult.has("error") ? 
-                        chunkResult.getString("error") : 
-                        "HTTP Error: " + chunkResult.getInt("statusCode");
-                    addError(errors, errorMessage, chunkNumbers);
-                    result.put("total_failed", result.getInt("total_failed") + chunkNumbers.length);
+            for (CompletableFuture<JSONObject> future : batch) {
+                JSONObject result = future.join();
+                if (result.has("job_id")) {
+                    jobs.put(result.getString("job_id"));
+                    continue;
                 }
+                String reason = result.getString("error");
+                JSONArray recipients = result.getJSONArray("numbers");
+                failed += recipients.length();
+                for (int i = 0; i < recipients.length(); i++) errors.append(reason, recipients.getString(i));
             }
-
-            result.put("job_ids", jobIds);
-            result.put("errors", errors);
-            result.put("success", result.getInt("total_failed") == 0);
-
-            return result;
-
-        } catch (Exception e) {
-            JSONObject error = new JSONObject();
-            error.put("success", false);
-            error.put("error", e.getMessage());
-            return error;
         }
+        return new JSONObject().put("success", failed == 0).put("total_success", count - failed)
+            .put("total_failed", failed).put("job_ids", jobs).put("errors", errors);
     }
 
-    /**
-     * إضافة خطأ إلى قائمة الأخطاء
-     * Add error to errors map
-     * غلطیوں کے نقشے میں غلطی شامل کریں
-     */
-    private void addError(JSONObject errors, String errorText, String[] numbers) {
-        if (!errors.has(errorText)) {
-            errors.put(errorText, new JSONArray());
-        }
-        Arrays.stream(numbers).forEach(number -> errors.getJSONArray(errorText).put(number));
-    }
-
-    /**
-     * إغلاق الموارد
-     * Close resources
-     * وسائل کو بند کریں
-     */
-    public void close() {
-        executor.shutdown();
-        try {
-            if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            executor.shutdownNow();
-        }
-    }
+    @Override public void close() { executor.shutdown(); }
 }

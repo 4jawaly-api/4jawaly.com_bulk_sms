@@ -1,215 +1,58 @@
-﻿
-using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Net;
-using System.Text;
-using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using Models;
 using Models.Balance;
+using Jawaly;
 
 namespace SMSControl4Jawaly
 {
     public class SMS
     {
-        private string UserAgent = "Etqan94-test";//put your useragent here
-
         public SendResult Send4jawaly(string App_key, string App_secret, string SenderName, List<message> messages)
         {
-
-
-            var senddata = new SendData();
-
-
-            senddata.messages = messages;
-            senddata.globals = new Globals()
-            {
-                number_iso = "SA",
-                sender = SenderName
+            if (String.IsNullOrWhiteSpace(SenderName) || messages == null || messages.Count == 0 ||
+                messages.Any(m => m == null || String.IsNullOrWhiteSpace(m.text) ||
+                    m.numbers == null || m.numbers.Count == 0 || m.numbers.Any(String.IsNullOrWhiteSpace)))
+                return new SendResult { Sent = false, Message = "Enter sender, numbers and text." };
+            var payload = new SendData {
+                messages = messages,
+                globals = new Globals { number_iso = "SA", sender = SenderName }
             };
-
-
-
-            var url = "https://api-sms.4jawaly.com/api/v1/account/area/sms/send";
-
-            string credentials = App_key + ":" + App_secret;
-
-            var httpRequest = (HttpWebRequest)WebRequest.Create(url);
-            httpRequest.Method = "POST";
-            httpRequest.Accept = "application/json";
-            httpRequest.UserAgent = UserAgent;
-            httpRequest.ContentType = "application/json";
-
-            httpRequest.Headers["Authorization"] = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
-
-            var serializer = new JavaScriptSerializer();
-
-            var data = serializer.Serialize(senddata);
-
             try
             {
-                using (var streamWriter = new StreamWriter(httpRequest.GetRequestStream()))
-                {
-                    streamWriter.Write(data);
-                }
-
-                var httpResponse = (HttpWebResponse)httpRequest.GetResponse();
-                string result = "";
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
-                {
-                    using (var streamReader = new StreamReader(httpResponse.GetResponseStream()))
-                    {
-                        result = streamReader.ReadToEnd();
-                    }
-                }
-
-
-
-                _4jawalyRoot myDeserializedClass = JsonConvert.DeserializeObject<_4jawalyRoot>(result);
-                return new SendResult() { Sent = true, Message = result };
+                var result = SmsApi.Request(App_key, App_secret, "sms/send", payload).GetAwaiter().GetResult();
+                return new SendResult { Sent = true, Message = result.ToString() };
             }
-            catch (Exception ex)
-            {
-
-                return new SendResult() { Sent = false, Message = ex.Message };
-            }
+            catch (Exception ex) { return new SendResult { Sent = false, Message = ex.Message }; }
         }
+
         public string[] GetSenders4jawaly(string App_key, string App_secret)
         {
             try
             {
-
-
-
-
-                var url = "https://api-sms.4jawaly.com/api/v1/account/area/senders";
-
-                string credentials = App_key + ":" + App_secret;
-
-                var httpRequest = (HttpWebRequest)WebRequest.Create(url);
-                httpRequest.Method = "GET";
-                httpRequest.Accept = "application/json";
-                httpRequest.UserAgent = UserAgent;
-                httpRequest.ContentType = "application/json";
-
-                httpRequest.Headers["Authorization"] = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
-
-
-
-
-                var httpResponse = (HttpWebResponse)httpRequest.GetResponse();
-                string result = "";
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
-                {
-                    using (var streamReader = new StreamReader(httpResponse.GetResponseStream()))
-                    {
-                        result = streamReader.ReadToEnd();
-                    }
-                }
-
-                var data = JsonConvert.DeserializeObject<Sender>(result);
-                if (data != null && data.items != null && data.items.data != null)
-                {
-                    return data.items.data.Where(s => s.status == 1).Select(s => s.sender_name).ToArray();
-                }
-
-                else
-                {
-                    return new string[] { };
-                }
-
+                var result = SmsApi.Senders(App_key, App_secret).GetAwaiter().GetResult();
+                return result.SelectToken("items.data").Select(s => (string)s["sender_name"])
+                    .Where(s => !String.IsNullOrWhiteSpace(s)).ToArray();
             }
-            catch (Exception ex)
-            {
-
-                return new string[] { ex.Message };
-            }
+            catch (Exception) { return Array.Empty<string>(); }
         }
+
         public Balance GetBalance4jawaly(string App_key, int App_secret)
         {
-            try
-            {
-
-
-
-
-                var url = "https://api-sms.4jawaly.com/api/v1/account/area/me/packages?is_active=1&order_by=id&order_by_type=desc&page=1&page_size=10&return_collection=1";
-
-                string credentials = App_key + ":" + App_secret;
-
-                var httpRequest = (HttpWebRequest)WebRequest.Create(url);
-                httpRequest.Method = "GET";
-                httpRequest.Accept = "application/json";
-                httpRequest.UserAgent = UserAgent;
-                httpRequest.ContentType = "application/json";
-
-                httpRequest.Headers["Authorization"] = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
-
-
-
-                var httpResponse = (HttpWebResponse)httpRequest.GetResponse();
-                string result = "";
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
-                {
-                    using (var streamReader = new StreamReader(httpResponse.GetResponseStream()))
-                    {
-                        result = streamReader.ReadToEnd();
-                    }
-                }
-
-
-
-                return JsonConvert.DeserializeObject<Balance>(result);
-
-            }
-            catch (Exception ex)
-            {
-
-                return null;
-            }
+            return GetBalance4jawaly(App_key, App_secret.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        public Balance GetBalance4jawaly(string App_key, string App_secret)
+        {
+            try { return SmsApi.Balance(App_key, App_secret).GetAwaiter().GetResult().ToObject<Balance>(); }
+            catch (Exception) { return null; }
+        }
 
         public bool Check4jawaly(string App_key, string App_secret)
         {
-            try
-            {
-
-                var url = "https://api-sms.4jawaly.com/api/v1/account/area/senders";
-
-                string credentials = App_key + ":" + App_secret;
-
-                var httpRequest = (HttpWebRequest)WebRequest.Create(url);
-                httpRequest.Method = "GET";
-                httpRequest.Accept = "application/json";
-                httpRequest.UserAgent = UserAgent;
-                httpRequest.ContentType = "application/json";
-
-                httpRequest.Headers["Authorization"] = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(credentials));
-
-
-                var httpResponse = (HttpWebResponse)httpRequest.GetResponse();
-
-                if (httpResponse.StatusCode == HttpStatusCode.OK)
-                {
-                    return true;
-                }
-                else
-                {
-                    return false;
-                }
-
-
-            }
-            catch (Exception ex)
-            {
-
-                return false;
-            }
+            try { SmsApi.Senders(App_key, App_secret).GetAwaiter().GetResult(); return true; }
+            catch (Exception) { return false; }
         }
-
     }
 }

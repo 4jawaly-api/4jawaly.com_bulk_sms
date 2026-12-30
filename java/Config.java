@@ -1,24 +1,23 @@
 package sms.java;
 
-public class Config {
-    private static final String BASE_URL = "https://api-sms.4jawaly.com/api/v1/";
-    private static final String APP_ID = "your_api_key";
-    private static final String APP_SECRET = "your_api_secret";
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
-    public static String getBaseUrl() {
-        return BASE_URL;
-    }
+public final class Config {
+    private Config() {}
 
-    public static String getAppId() {
-        return APP_ID;
-    }
+    public static String getBaseUrl() { return "https://api-sms.4jawaly.com/api/v1/"; }
+    public static String getAppId() { return required("JAWALY_APP_ID"); }
+    public static String getAppSecret() { return required("JAWALY_APP_SECRET"); }
 
-    public static String getAppSecret() {
-        return APP_SECRET;
+    private static String required(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) throw new IllegalStateException("Set " + name);
+        return value;
     }
 
     public static String getAuthHeader() {
-        String credentials = APP_ID + ":" + APP_SECRET;
-        return "Basic " + java.util.Base64.getEncoder().encodeToString(credentials.getBytes());
+        byte[] bytes = (getAppId() + ":" + getAppSecret()).getBytes(StandardCharsets.UTF_8);
+        return "Basic " + Base64.getEncoder().encodeToString(bytes);
     }
 }

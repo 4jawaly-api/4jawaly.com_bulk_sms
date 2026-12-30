@@ -1,19 +1,12 @@
 {
   "name": "4jawaly-sms",
   "version": "1.0.0",
-  "description": "Node.js library for 4Jawaly SMS API",
+  "private": true,
+  "description": "4Jawaly SMS v1 examples for Node.js and TypeScript",
   "main": "sms.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [
-    "sms",
-    "4jawaly",
-    "api"
-  ],
+  "types": "sms.d.ts",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test sms.test.js" },
   "author": "4Jawaly",
-  "license": "MIT",
-  "dependencies": {
-    "axios": "^1.6.0"
-  }
+  "license": "MIT"
 }

@@ -1,203 +1,134 @@
 #import "JawalySMSService.h"
+#import <math.h>
+
+static NSError *JawalyError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"com.4jawaly.sms" code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+static BOOL Blank(id value) {
+    if (![value isKindOfClass:NSString.class]) return YES;
+    return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0;
+}
 
 @interface JawalySMSService ()
-@property (nonatomic, strong) NSString *baseURL;
-@property (nonatomic, strong) NSString *appID;
-@property (nonatomic, strong) NSString *appSecret;
-@property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, copy) NSString *authorization;
 @end
 
 @implementation JawalySMSService
 
 - (instancetype)initWithAppID:(NSString *)appID appSecret:(NSString *)appSecret {
     self = [super init];
-    if (self) {
-        _baseURL = @"https://api-sms.4jawaly.com/api/v1/";
-        _appID = appID;
-        _appSecret = appSecret;
-        _session = [NSURLSession sharedSession];
+    if (self && !Blank(appID) && !Blank(appSecret)) {
+        NSString *credentials = [NSString stringWithFormat:@"%@:%@", appID, appSecret];
+        NSData *bytes = [credentials dataUsingEncoding:NSUTF8StringEncoding];
+        _authorization = [@"Basic " stringByAppendingString:[bytes base64EncodedStringWithOptions:0]];
     }
     return self;
 }
 
-- (NSString *)authHeader {
-    NSString *credentials = [NSString stringWithFormat:@"%@:%@", self.appID, self.appSecret];
-    NSData *credentialsData = [credentials dataUsingEncoding:NSUTF8StringEncoding];
-    return [NSString stringWithFormat:@"Basic %@", [credentialsData base64EncodedStringWithOptions:0]];
+- (void)request:(NSString *)path
+           body:(NSDictionary *)body
+     completion:(void (^)(NSDictionary *, NSError *))completion {
+    if (!self.authorization) {
+        completion(nil, JawalyError(-1, @"Missing credentials"));
+        return;
+    }
+    NSString *base = @"https://api-sms.4jawaly.com/api/v1/account/area/";
+    NSURL *url = [NSURL URLWithString:[base stringByAppendingString:path]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
+    [request setValue:self.authorization forHTTPHeaderField:@"Authorization"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    if (body) {
+        request.HTTPMethod = @"POST";
+        [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+        NSError *error = nil;
+        request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:&error];
+        if (error) { completion(nil, error); return; }
+    }
+    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:
+      ^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) { completion(nil, error); return; }
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class]
+            ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        if (status < 200 || status >= 300) {
+            completion(nil, JawalyError(status, [NSString stringWithFormat:@"HTTP %ld", (long)status]));
+            return;
+        }
+        NSError *decodeError = nil;
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&decodeError] : nil;
+        if (![json isKindOfClass:NSDictionary.class]) {
+            completion(nil, decodeError ?: JawalyError(-1, @"Invalid JSON response"));
+            return;
+        }
+        if (json[@"code"] && ![[json[@"code"] description] isEqualToString:@"200"]) {
+            completion(nil, JawalyError(-1, Blank(json[@"message"]) ? @"API error" : json[@"message"]));
+            return;
+        }
+        completion(json, nil);
+    }] resume];
 }
 
 - (void)sendSMSWithMessage:(NSString *)message
-                  numbers:(NSArray<NSString *> *)numbers
-                  sender:(NSString *)sender
-              completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion {
-    
-    NSString *endpoint = [self.baseURL stringByAppendingString:@"account/area/sms/send"];
-    NSURL *url = [NSURL URLWithString:endpoint];
-    
-    if (!url) {
-        NSError *error = [NSError errorWithDomain:@"Invalid URL" code:-1 userInfo:nil];
-        completion(nil, error);
+                   numbers:(NSArray<NSString *> *)numbers
+                    sender:(NSString *)sender
+                completion:(void (^)(NSString * _Nullable, NSError * _Nullable))completion {
+    if (Blank(message) || Blank(sender) || numbers.count == 0) {
+        completion(nil, JawalyError(-1, @"Message, sender and recipients are required"));
         return;
     }
-    
-    NSDictionary *messageData = @{
-        @"messages": @[
-            @{
-                @"text": message,
-                @"numbers": numbers,
-                @"sender": sender
-            }
-        ]
-    };
-    
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"POST";
-    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:[self authHeader] forHTTPHeaderField:@"Authorization"];
-    request.HTTPBody = [NSJSONSerialization dataWithJSONObject:messageData options:0 error:nil];
-    
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-        if (error) {
-            completion(nil, error);
+    for (NSString *number in numbers) {
+        if (Blank(number)) { completion(nil, JawalyError(-1, @"Empty recipient")); return; }
+    }
+    NSDictionary *sms = @{@"text": message, @"sender": sender, @"numbers": numbers};
+    [self request:@"sms/send" body:@{@"messages": @[sms]} completion:^(NSDictionary *json, NSError *error) {
+        if (error) { completion(nil, error); return; }
+        id messages = json[@"messages"];
+        id first = [messages isKindOfClass:NSArray.class] ? [messages firstObject] : nil;
+        if ([first isKindOfClass:NSDictionary.class] && !Blank(first[@"err_text"])) {
+            completion(nil, JawalyError(-1, first[@"err_text"]));
             return;
         }
-        
-        if (!data) {
-            NSError *noDataError = [NSError errorWithDomain:@"No data received" code:-1 userInfo:nil];
-            completion(nil, noDataError);
-            return;
-        }
-        
-        NSError *jsonError;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        
-        if (jsonError) {
-            completion(nil, jsonError);
-            return;
-        }
-        
-        NSString *jobId = json[@"job_id"];
-        if (jobId) {
-            completion(jobId, nil);
-        } else {
-            NSArray *messages = json[@"messages"];
-            if (messages.count > 0) {
-                NSString *errText = messages[0][@"err_text"];
-                if (errText) {
-                    NSError *messageError = [NSError errorWithDomain:errText code:-1 userInfo:nil];
-                    completion(nil, messageError);
-                    return;
-                }
-            }
-            completion(nil, [NSError errorWithDomain:@"Unknown error" code:-1 userInfo:nil]);
-        }
+        id job = json[@"job_id"];
+        if ([job isKindOfClass:NSNumber.class]) job = [job stringValue];
+        if (Blank(job)) { completion(nil, JawalyError(-1, @"Missing job_id")); return; }
+        completion(job, nil);
     }];
-    
-    [task resume];
 }
 
 - (void)checkBalanceWithCompletion:(void (^)(double, NSError * _Nullable))completion {
-    NSString *endpoint = [self.baseURL stringByAppendingString:@"account/area/me/packages"];
-    NSURL *url = [NSURL URLWithString:endpoint];
-    
-    if (!url) {
-        NSError *error = [NSError errorWithDomain:@"Invalid URL" code:-1 userInfo:nil];
-        completion(0, error);
-        return;
-    }
-    
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"GET";
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:[self authHeader] forHTTPHeaderField:@"Authorization"];
-    
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-        if (error) {
-            completion(0, error);
+    [self request:@"me/packages" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) { completion(0, error); return; }
+        id value = json[@"total_balance"];
+        NSScanner *scanner = [NSScanner scannerWithString:[value description] ?: @""];
+        scanner.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        double balance;
+        if (![scanner scanDouble:&balance] || !scanner.isAtEnd || !isfinite(balance)) {
+            completion(0, JawalyError(-1, @"Invalid total_balance"));
             return;
         }
-        
-        if (!data) {
-            NSError *noDataError = [NSError errorWithDomain:@"No data received" code:-1 userInfo:nil];
-            completion(0, noDataError);
-            return;
-        }
-        
-        NSError *jsonError;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        
-        if (jsonError) {
-            completion(0, jsonError);
-            return;
-        }
-        
-        NSNumber *balance = json[@"total_balance"];
-        if (balance) {
-            completion(balance.doubleValue, nil);
-        } else {
-            NSError *formatError = [NSError errorWithDomain:@"Invalid response format" code:-1 userInfo:nil];
-            completion(0, formatError);
-        }
+        completion(balance, nil);
     }];
-    
-    [task resume];
 }
 
 - (void)getSendersWithCompletion:(void (^)(NSArray<NSString *> * _Nullable, NSError * _Nullable))completion {
-    NSString *endpoint = [self.baseURL stringByAppendingString:@"account/area/senders"];
-    NSURL *url = [NSURL URLWithString:endpoint];
-    
-    if (!url) {
-        NSError *error = [NSError errorWithDomain:@"Invalid URL" code:-1 userInfo:nil];
-        completion(nil, error);
-        return;
-    }
-    
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"GET";
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:[self authHeader] forHTTPHeaderField:@"Authorization"];
-    
-    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-        if (error) {
-            completion(nil, error);
+    [self request:@"senders" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) { completion(nil, error); return; }
+        if (![json[@"items"] isKindOfClass:NSArray.class]) {
+            completion(nil, JawalyError(-1, @"Missing items"));
             return;
         }
-        
-        if (!data) {
-            NSError *noDataError = [NSError errorWithDomain:@"No data received" code:-1 userInfo:nil];
-            completion(nil, noDataError);
-            return;
-        }
-        
-        NSError *jsonError;
-        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
-        
-        if (jsonError) {
-            completion(nil, jsonError);
-            return;
-        }
-        
-        NSArray *items = json[@"items"];
-        if (items) {
-            NSMutableArray *senders = [NSMutableArray array];
-            for (NSDictionary *item in items) {
-                NSString *senderName = item[@"sender_name"];
-                if (senderName) {
-                    [senders addObject:senderName];
-                }
+        NSMutableArray *names = [NSMutableArray array];
+        for (id item in json[@"items"]) {
+            if (![item isKindOfClass:NSDictionary.class] || Blank(item[@"sender_name"])) {
+                completion(nil, JawalyError(-1, @"Missing sender_name"));
+                return;
             }
-            completion(senders, nil);
-        } else {
-            NSError *formatError = [NSError errorWithDomain:@"Invalid response format" code:-1 userInfo:nil];
-            completion(nil, formatError);
+            [names addObject:item[@"sender_name"]];
         }
+        completion([names copy], nil);
     }];
-    
-    [task resume];
 }
 
 @end

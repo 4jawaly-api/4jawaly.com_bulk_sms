@@ -1,5 +1,7 @@
 # MS Access Module for 4Jawaly SMS | وحدة MS Access لخدمة 4Jawaly SMS | 4Jawaly SMS کے لیے MS Access ماڈیول
 
+The module stores messages, recipients and API responses in the local Access table after successful HTTP submissions. Restrict access to this database.
+
 ## 🇸🇦 عربي
 
 ### المتطلبات الأساسية

@@ -1,124 +1,124 @@
-# فئة بوابة إرسال الرسائل النصية
-# SMS Gateway Class
-# ایس ایم ایس گیٹ وے کلاس
+# frozen_string_literal: true
+
+require 'json'
+require 'net/http'
+require 'uri'
+
 class SMSGateway
-  def initialize(api_key, api_secret)
-    @api_key = api_key
-    @api_secret = api_secret
-    @base_url = "https://api-sms.4jawaly.com/api/v1"
-    @thread_pool = Concurrent::FixedThreadPool.new(5)
+  class APIError < StandardError; end
+
+  BASE = 'https://api-sms.4jawaly.com/api/v1/account/area/'
+
+  def self.from_env
+    new(ENV.fetch('JAWALY_APP_ID'), ENV.fetch('JAWALY_APP_SECRET'))
   end
 
-  # إرسال رسائل SMS مع دعم الإرسال المتوازي
-  # Send SMS messages with parallel sending support
-  # متوازی بھیجنے کی سہولت کے ساتھ ایس ایم ایس پیغامات بھیجیں
+  def initialize(api_key, api_secret)
+    raise ArgumentError, 'Missing API credentials' if [api_key, api_secret].any? { |v| v.to_s.strip.empty? }
+
+    @api_key = api_key
+    @api_secret = api_secret
+  end
+
+  def get_balance
+    data = request('me/packages', is_active: 1, return_collection: 1, order_by: 'id', order_by_type: 'desc')
+    raise APIError, 'Missing balance' unless data['total_balance'] || data['collection']
+
+    data
+  end
+
+  def get_senders
+    data = request('senders', status: 1, return_collection: 1)
+    items = data['items'] || data['collection']
+    raise APIError, 'Missing senders' unless items.is_a?(Array)
+
+    items
+  end
+
   def send_sms(message, numbers, sender)
-    # تهيئة النتيجة | Initialize result | نتیجہ کو شروع کریں
-    result = {
-      success: true,
-      total_success: 0,
-      total_failed: 0,
-      job_ids: [],
-      errors: {}
-    }
-
-    # تحديد حجم المجموعة | Determine chunk size | حصے کا سائز متعین کریں
-    chunk_size = case numbers.length
-                 when 0..5 then numbers.length
-                 when 6..100 then (numbers.length + 4) / 5
-                 else 100
-                 end
-
-    # تقسيم الأرقام | Split numbers | نمبروں کو تقسیم کریں
-    chunks = numbers.each_slice(chunk_size).to_a
-
-    # إرسال متوازي | Parallel sending | متوازی بھیجنا
-    futures = chunks.map do |chunk|
-      Concurrent::Future.execute(executor: @thread_pool) do
-        send_chunk(message, chunk, sender)
-      end
+    unless numbers.is_a?(Array) && !numbers.empty? && [message, sender, *numbers].all? { |s| s.is_a?(String) && !s.strip.empty? }
+      raise ArgumentError, 'Provide text, sender and recipient strings'
     end
 
-    # معالجة النتائج | Process results | نتائج کی پروسیسنگ
-    futures.each do |future|
-      chunk_result = future.value
-      if chunk_result[:error]
-        result[:total_failed] += chunk_result[:numbers].length
-        error_msg = chunk_result[:error]
-        result[:errors][error_msg] ||= []
-        result[:errors][error_msg].concat(chunk_result[:numbers])
-      else
-        response_json = chunk_result[:response]
-        if response_json["messages"][0].key?("err_text")
-          result[:total_failed] += chunk_result[:numbers].length
-          error_msg = response_json["messages"][0]["err_text"]
-          result[:errors][error_msg] ||= []
-          result[:errors][error_msg].concat(chunk_result[:numbers])
-        else
-          result[:total_success] += chunk_result[:numbers].length
-          result[:job_ids] << response_json["job_id"] if response_json["job_id"]
+    size = case numbers.size
+           when 1..5 then numbers.size
+           when 6..100 then (numbers.size + 4) / 5
+           else 100
+           end
+    result = { total_success: 0, total_failed: 0, job_ids: [], errors: {} }
+    # Keep at most five HTTP requests in flight. Only the caller updates the totals.
+    numbers.each_slice(size).each_slice(5) do |group|
+      workers = group.map do |chunk|
+        Thread.new do
+          payload = { messages: [{ text: message, numbers: chunk, sender: sender }] }
+          request('sms/send', {}, payload)
+        rescue APIError => e
+          e
         end
       end
+      group.zip(workers).each { |chunk, worker| record(result, chunk, worker.value) }
     end
-
-    result[:success] = result[:total_failed].zero?
-    result
+    result.merge(success: result[:total_failed].zero?)
   end
 
   private
 
-  # إنشاء ترويسة المصادقة | Create auth header | تصدیق ہیڈر بنائیں
-  def auth_header
-    "Basic #{Base64.strict_encode64("#{@api_key}:#{@api_secret}")}"
+  def record(result, numbers, data)
+    raise data if data.is_a?(APIError)
+
+    message = data.dig('messages', 0) || {}
+    raise APIError, message['err_text'] unless message['err_text'].to_s.empty?
+    raise APIError, 'Missing job_id' if data['job_id'].to_s.strip.empty?
+
+    result[:job_ids] << data['job_id']
+    failures = Array(message['error_numbers']).to_h do |entry|
+      [entry.fetch('number').to_s, entry['error'] || 'Rejected number']
+    end
+    numbers.each do |number|
+      if failures.key?(number)
+        reject(result, [number], failures[number])
+      else
+        result[:total_success] += 1
+      end
+    end
+  rescue APIError => e
+    reject(result, numbers, e.message)
+  rescue TypeError, NoMethodError, KeyError
+    reject(result, numbers, 'Invalid SMS response')
   end
 
-  # إرسال مجموعة من الأرقام | Send chunk of numbers | نمبروں کا حصہ بھیجیں
-  def send_chunk(message, numbers, sender)
-    messages = {
-      messages: [
-        {
-          text: message,
-          numbers: numbers,
-          sender: sender
-        }
-      ]
-    }
+  def reject(result, numbers, reason)
+    result[:total_failed] += numbers.size
+    (result[:errors][reason] ||= []).concat(numbers)
+  end
 
-    url = URI("#{@base_url}/account/area/sms/send")
-    http = Net::HTTP.new(url.host, url.port)
-    http.use_ssl = true
+  def request(path, query = {}, payload = nil)
+    url = URI(BASE + path)
+    url.query = URI.encode_www_form(query) unless query.empty?
+    req = (payload ? Net::HTTP::Post : Net::HTTP::Get).new(url)
+    req.basic_auth(@api_key, @api_secret)
+    req['Accept'] = 'application/json'
+    if payload
+      req['Content-Type'] = 'application/json'
+      req.body = JSON.generate(payload)
+    end
+    response = perform(url, req)
+    raise APIError, "HTTP #{response.code}" unless response.code.to_i.between?(200, 299)
 
-    request = Net::HTTP::Post.new(url)
-    request["Accept"] = "application/json"
-    request["Content-Type"] = "application/json"
-    request["Authorization"] = auth_header
-    request.body = JSON.dump(messages)
+    data = JSON.parse(response.body.to_s)
+    raise APIError, 'Expected a JSON object' unless data.is_a?(Hash)
+    raise APIError, data['message'] || 'API error' if data.fetch('code', 200).to_s != '200'
 
-    begin
-      response = http.request(request)
-      {
-        numbers: numbers,
-        response: JSON.parse(response.read_body),
-        status_code: response.code.to_i
-      }
-    rescue StandardError => e
-      {
-        numbers: numbers,
-        error: e.message
-      }
+    data
+  rescue JSON::ParserError
+    raise APIError, 'Invalid JSON response'
+  rescue IOError, SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError => e
+    raise APIError, "Request failed (#{e.class})"
+  end
+
+  def perform(url, req)
+    Net::HTTP.start(url.host, url.port, use_ssl: true, open_timeout: 5, read_timeout: 30) do |http|
+      http.request(req)
     end
   end
-end
-
-# مثال على الاستخدام | Usage example | استعمال کی مثال
-if __FILE__ == $0
-  gateway = SMSGateway.new(ENV["SMS_API_KEY"] || "your_api_key", ENV["SMS_API_SECRET"] || "your_api_secret")
-  
-  result = gateway.send_sms(
-    "اختبار الإرسال المتوازي | Parallel sending test | متوازی بھیجنے کا ٹیسٹ",
-    ["966500000001", "966500000002", "966500000003"],
-    "4jawaly"
-  )
-  
-  puts JSON.pretty_generate(result)
 end

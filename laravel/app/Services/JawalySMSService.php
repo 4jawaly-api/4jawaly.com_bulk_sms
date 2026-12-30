@@ -2,130 +2,98 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 class JawalySMSService
 {
-    protected $baseUrl;
-    protected $appId;
-    protected $appSecret;
-
-    public function __construct()
+    private function request(string $path, array $params, bool $post = false): array
     {
-        $this->baseUrl = config('services.jawaly.base_url');
-        $this->appId = config('services.jawaly.app_id');
-        $this->appSecret = config('services.jawaly.app_secret');
-    }
+        $base = rtrim((string) config('services.jawaly.base_url'), '/');
+        $id = (string) config('services.jawaly.app_id');
+        $secret = (string) config('services.jawaly.app_secret');
+        if ($id === '' || $secret === '' || parse_url($base, PHP_URL_SCHEME) !== 'https') {
+            return ['success' => false, 'message' => 'Check services.jawaly configuration'];
+        }
 
-    protected function getAuthHeader()
-    {
-        return 'Basic ' . base64_encode($this->appId . ':' . $this->appSecret);
-    }
+        $url = $base . '/account/area/' . $path;
+        $client = Http::withBasicAuth($id, $secret)
+            ->acceptJson()->asJson()->connectTimeout(5)->timeout(30)
+            ->withOptions(['allow_redirects' => false]);
 
-    public function sendSMS(string $message, array $numbers, string $sender)
-    {
         try {
-            $response = Http::withHeaders([
-                'Accept' => 'application/json',
-                'Content-Type' => 'application/json',
-                'Authorization' => $this->getAuthHeader(),
-            ])->post($this->baseUrl . 'account/area/sms/send', [
-                'messages' => [
-                    [
-                        'text' => $message,
-                        'numbers' => $numbers,
-                        'sender' => $sender
-                    ]
-                ]
-            ]);
-
-            return $this->handleResponse($response);
-        } catch (\Exception $e) {
-            Log::error('Error sending SMS: ' . $e->getMessage());
-            return ['success' => false, 'message' => 'Error sending SMS'];
+            $response = $post ? $client->post($url, $params) : $client->get($url, $params);
+        } catch (ConnectionException $e) {
+            return ['success' => false, 'message' => 'Connection failed. Verify the outcome before retrying.'];
         }
+        $data = $response->json();
+        if (!$response->successful() || !is_array($data) || (string) ($data['code'] ?? 200) !== '200') {
+            return ['success' => false, 'message' => $data['message'] ?? 'Unexpected API response'];
+        }
+        return ['success' => true, 'data' => $data];
     }
 
-    public function checkBalance()
+    public function sendSMS(string $message, array $numbers, string $sender): array
     {
-        try {
-            $response = Http::withHeaders([
-                'Accept' => 'application/json',
-                'Content-Type' => 'application/json',
-                'Authorization' => $this->getAuthHeader(),
-            ])->get($this->baseUrl . 'account/area/me/packages');
-
-            if ($response->successful()) {
-                $data = $response->json();
-                if ($data['code'] === 200) {
-                    return [
-                        'success' => true,
-                        'balance' => $data['total_balance']
-                    ];
-                }
-            }
-
-            return ['success' => false, 'message' => $response->json()['message'] ?? 'Error checking balance'];
-        } catch (\Exception $e) {
-            Log::error('Error checking balance: ' . $e->getMessage());
-            return ['success' => false, 'message' => 'Error checking balance'];
+        if (!$numbers || trim($message) === '' || trim($sender) === '') {
+            return ['success' => false, 'message' => 'Message, recipients and sender are required'];
         }
-    }
-
-    public function getSenders()
-    {
-        try {
-            $response = Http::withHeaders([
-                'Accept' => 'application/json',
-                'Content-Type' => 'application/json',
-                'Authorization' => $this->getAuthHeader(),
-            ])->get($this->baseUrl . 'account/area/senders');
-
-            if ($response->successful()) {
-                $data = $response->json();
-                if ($data['code'] === 200) {
-                    return [
-                        'success' => true,
-                        'senders' => collect($data['items'])->pluck('sender_name')
-                    ];
-                }
-            }
-
-            return ['success' => false, 'message' => $response->json()['message'] ?? 'Error fetching senders'];
-        } catch (\Exception $e) {
-            Log::error('Error fetching senders: ' . $e->getMessage());
-            return ['success' => false, 'message' => 'Error fetching senders'];
-        }
-    }
-
-    protected function handleResponse($response)
-    {
-        if ($response->successful()) {
-            $data = $response->json();
-            if (isset($data['job_id'])) {
-                return [
-                    'success' => true,
-                    'message' => 'Message sent successfully',
-                    'job_id' => $data['job_id']
-                ];
-            }
-            
-            if (isset($data['messages'][0]['err_text'])) {
-                return [
-                    'success' => false,
-                    'message' => $data['messages'][0]['err_text']
-                ];
+        foreach ($numbers as $number) {
+            if (!is_string($number) || trim($number) === '') {
+                return ['success' => false, 'message' => 'Use non-empty strings for phone numbers'];
             }
         }
-
-        if ($response->status() === 422) {
-            return ['success' => false, 'message' => 'Empty message text'];
+        $result = $this->request('sms/send', [
+            'messages' => [['text' => $message, 'numbers' => array_values($numbers), 'sender' => $sender]],
+        ], true);
+        if (!$result['success']) {
+            return $result;
         }
 
+        $data = $result['data'];
+        $item = $data['messages'][0] ?? [];
+        if (!empty($item['err_text']) || empty($data['job_id'])) {
+            return ['success' => false, 'message' => $item['err_text'] ?? $data['message'] ?? 'Missing job_id'];
+        }
+
+        $errors = $item['error_numbers'] ?? [];
         return [
-            'success' => false,
-            'message' => $response->json()['message'] ?? 'Unknown error occurred'
+            'success' => empty($errors),
+            'message' => empty($errors) ? 'Request accepted' : 'Some recipients were rejected',
+            'job_id' => $data['job_id'],
+            'error_numbers' => $errors,
         ];
+    }
+
+    public function checkBalance(): array
+    {
+        $result = $this->request('me/packages', ['is_active' => 1, 'return_collection' => 1]);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        $data = $result['data'];
+        if (!isset($data['total_balance']) && !isset($data['collection'])) {
+            return ['success' => false, 'message' => 'Missing balance and packages'];
+        }
+        return [
+            'success' => true,
+            'balance' => $data['total_balance'] ?? null,
+            'packages' => $data['collection'] ?? [],
+        ];
+    }
+
+    public function getSenders(): array
+    {
+        $result = $this->request('senders', ['status' => 1, 'return_collection' => 1]);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        $senders = $result['data']['items'] ?? $result['data']['collection'] ?? null;
+        if (!is_array($senders)) {
+            return ['success' => false, 'message' => 'Missing sender list'];
+        }
+        return ['success' => true, 'senders' => collect($senders)->pluck('sender_name')];
     }
 }

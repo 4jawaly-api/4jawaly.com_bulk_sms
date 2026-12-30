@@ -37,7 +37,7 @@ Begin VB.Form Form1
       Height          =   1095
       Left            =   360
       TabIndex        =   8
-      Text            =   "SMS Message"
+      Text            =   ""
       Top             =   4080
       Width           =   5655
    End
@@ -45,7 +45,7 @@ Begin VB.Form Form1
       Height          =   495
       Left            =   360
       TabIndex        =   7
-      Text            =   "Mobile Numbers with , ex 01111111111111,02222222222"
+      Text            =   ""
       Top             =   3360
       Width           =   5655
    End
@@ -56,7 +56,8 @@ Begin VB.Form Form1
       Top             =   2520
       Width           =   2775
    End
-   Begin VB.TextBox txtAPISecret 
+   Begin VB.TextBox txtAPISecret
+      PasswordChar    =   "*"
       Height          =   495
       Left            =   360
       TabIndex        =   3
@@ -108,23 +109,7 @@ Attribute VB_GlobalNameSpace = False
 Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = True
 Attribute VB_Exposed = False
-Private Function Base64Encode(ByVal sText As String) As String
-    Dim arrData() As Byte
-    arrData = StrConv(sText, vbFromUnicode)
-    Base64Encode = StrConv(Base64EncodeByteArray(arrData), vbUnicode)
-End Function
-
-Private Function Base64EncodeByteArray(ByRef arrData() As Byte) As String
-    Dim objXML As Object
-    Set objXML = CreateObject("MSXML2.DOMDocument")
-    Dim objNode As Object
-    Set objNode = objXML.createElement("b64")
-    objNode.DataType = "bin.base64"
-    objNode.nodeTypedValue = arrData
-    Base64EncodeByteArray = objNode.Text
-    Set objNode = Nothing
-    Set objXML = Nothing
-End Function
+Option Explicit
 
 Private Sub Command1_Click()
 Dim mysms As New jawalySms.SmsGo
@@ -134,6 +119,7 @@ Dim senderArray() As String
 senderArray = Split(senderList, ",")
 
 Dim i As Integer
+cmbSenderNames.Clear
 For i = 0 To UBound(senderArray)
     cmbSenderNames.AddItem senderArray(i)
 Next i
@@ -148,6 +134,7 @@ Private Sub Command2_Click()
 Dim mysms As New jawalySms.SmsGo
 
 Dim result As String
+If MsgBox("Submit this SMS now?", vbYesNo Or vbDefaultButton2) <> vbYes Then Exit Sub
 result = mysms.SendSMS(txtAPIkey.Text, txtAPISecret.Text, cmbSenderNames.Text, txtMobiles.Text, txtMessage.Text)
 MsgBox result, vbOKOnly, "result"
 End Sub

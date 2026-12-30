@@ -1,29 +1,17 @@
 # Swift Library for 4Jawaly SMS | مكتبة Swift لخدمة 4Jawaly SMS | 4Jawaly SMS کے لیے Swift لائبریری
 
+> أمثلة للاختبار في بيئة موثوقة. لا تضمّن بيانات الحساب في التطبيقات الموزّعة. استدعِ الخدمة من خادمك في الإنتاج.
+>
+> Direct requests are for controlled testing. Keep service credentials on your server in production.
+
 ## 🇸🇦 عربي
 
 ### المتطلبات الأساسية
-- Xcode 12.0 أو أحدث
+- Xcode 13.0 أو أحدث
 - iOS 13.0 أو أحدث
-- Swift 5.0 أو أحدث
+- Swift 5.5 أو أحدث
 
 ### التثبيت
-
-#### CocoaPods
-
-```ruby
-pod 'JawalySMS'
-```
-
-#### Swift Package Manager
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/yourusername/JawalySMS.git", from: "1.0.0")
-]
-```
-
-#### يدوياً
 
 قم بنسخ ملف `JawalySMSService.swift` إلى مشروعك.
 
@@ -92,12 +80,12 @@ smsService.getSenders { result in
 ## 🇬🇧 English
 
 ### Prerequisites
-- Xcode 12.0 or later
+- Xcode 13.0 or later
 - iOS 13.0 or later
-- Swift 5.0 or later
+- Swift 5.5 or later
 
 ### Installation & Setup
-1. Add library using CocoaPods or Swift Package Manager
+1. Copy the service source files into your project.
 2. Get API Key & Secret from 4Jawaly website
 3. Create service instance
 
@@ -150,12 +138,12 @@ smsService.getSenders { result in
 ## 🇵🇰 اردو
 
 ### پیش شرائط
-- Xcode 12.0 یا اس سے نئی ورژن
+- Xcode 13.0 یا اس سے نئی ورژن
 - iOS 13.0 یا اس سے نئی ورژن
-- Swift 5.0 یا اس سے نئی ورژن
+- Swift 5.5 یا اس سے نئی ورژن
 
 ### انسٹالیشن اور سیٹ اپ
-1. CocoaPods یا Swift Package Manager کے ذریعے لائبریری شامل کریں
+1. سروس کی فائلیں اپنے پروجیکٹ میں شامل کریں۔
 2. 4Jawaly ویب سائٹ سے API Key اور Secret حاصل کریں
 3. سروس انسٹنس بنائیں
 
@@ -210,27 +198,27 @@ smsService.getSenders { result in
 ```swift
 class SMSViewController: UIViewController {
     private let smsService: JawalySMSService
-    
+
     @IBOutlet weak var messageTextField: UITextField!
     @IBOutlet weak var phoneTextField: UITextField!
     @IBOutlet weak var senderTextField: UITextField!
-    
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
+
         smsService = JawalySMSService(
             appID: "your_api_key",
             appSecret: "your_api_secret"
         )
     }
-    
+
     @IBAction func sendButtonTapped(_ sender: UIButton) {
         guard let message = messageTextField.text,
               let phone = phoneTextField.text,
               let sender = senderTextField.text else {
             return
         }
-        
+
         smsService.sendSMS(
             message: message,
             numbers: [phone],
@@ -246,7 +234,7 @@ class SMSViewController: UIViewController {
             }
         }
     }
-    
+
     private func showAlert(title: String, message: String) {
         let alert = UIAlertController(
             title: title,
@@ -257,21 +245,14 @@ class SMSViewController: UIViewController {
         present(alert, animated: true)
     }
 }
+```
 
 ## أفضل الممارسات
 
 1. استخدم `Result` type للتعامل مع النجاح والفشل
 2. قم بتنفيذ استدعاءات UI في الـ main thread
 3. احمِ API Key و Secret الخاصين بك
-4. تأكد من إضافة إذن الشبكة في Info.plist:
-
-```xml
-<key>NSAppTransportSecurity</key>
-<dict>
-    <key>NSAllowsArbitraryLoads</key>
-    <true/>
-</dict>
-```
+4. استخدم إعدادات HTTPS الافتراضية دون استثناءات.
 
 ## معالجة الأخطاء
 
@@ -288,5 +269,24 @@ public enum Result<Success, Failure: Error> {
 
 - [توثيق 4Jawaly API](https://4jawaly.com/api-docs)
 - [Swift Concurrency](https://docs.swift.org/swift-book/LanguageGuide/Concurrency.html)
-- [الأسئلة الشائعة](../FAQ.md)
-- [رخصة المشروع](../LICENSE)
+
+## مثال سطر الأوامر
+
+يجمع [المثال](Examples/main.swift) عمليات الرصيد والمرسلين والإرسال. استخدم متغيري البيئة `JAWALY_APP_ID` و`JAWALY_APP_SECRET`، ثم نفّذ من مجلد `swift` ما يلي.
+
+```sh
+swiftc JawalySMSService.swift Examples/main.swift -o jawaly
+./jawaly balance
+./jawaly senders
+```
+
+يتطلب الإرسال الفعلي الأمر `send --confirm SENDER TEXT NUMBER [NUMBER ...]` وقد يخصم من الرصيد. لا تدرج ملف `Examples/main.swift` في تطبيق iOS.
+
+## اختبار محلي
+
+يستبدل الاختبار الاتصال بالخدمة بردود محلية ليتحقق من الإرسال والاستعلام عن الرصيد وأسماء المرسلين ورفض المدخلات الفارغة. أضف ملف الخدمة فقط إلى هدف التطبيق وافصل ملفات الاختبار ومثال سطر الأوامر.
+
+```sh
+swiftc JawalySMSService.swift Tests/Offline.swift -o /tmp/jawaly-offline
+/tmp/jawaly-offline
+```

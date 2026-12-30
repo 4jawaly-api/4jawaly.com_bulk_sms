@@ -1,5 +1,9 @@
 # Kotlin Library for 4Jawaly SMS | مكتبة Kotlin لخدمة 4Jawaly SMS | 4Jawaly SMS کے لیے Kotlin لائبریری
 
+> أمثلة للاختبار في بيئة موثوقة. لا تضمّن بيانات الحساب في التطبيقات الموزّعة. استدعِ الخدمة من خادمك في الإنتاج.
+>
+> Direct requests are for controlled testing. Keep service credentials on your server in production.
+
 ## 🇸🇦 عربي
 
 ### المتطلبات الأساسية
@@ -49,12 +53,11 @@ See examples below for library usage
 
 ### Gradle
 
-أضف التبعيات التالية إلى ملف `build.gradle` الخاص بالتطبيق:
+انسخ ملف [JawalySMSService.kt](JawalySMSService.kt) إلى مشروعك وأضف التبعيات التالية إلى ملف `build.gradle` الخاص بالتطبيق:
 
 ```gradle
 dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4"
-    implementation "org.json:json:20231013"
 }
 ```
 
@@ -87,10 +90,10 @@ lifecycleScope.launch {
         numbers = listOf("966500000000"),
         sender = "SENDER"
     )
-    
+
     when (result) {
-        is Result.Success -> println("Message sent successfully! Job ID: ${result.data}")
-        is Result.Error -> println("Error: ${result.message}")
+        is JawalySMSService.Result.Success -> println("Message sent successfully! Job ID: ${result.data}")
+        is JawalySMSService.Result.Error -> println("Error: ${result.message}")
     }
 }
 ```
@@ -100,8 +103,8 @@ lifecycleScope.launch {
 ```kotlin
 lifecycleScope.launch {
     when (val result = smsService.checkBalance()) {
-        is Result.Success -> println("Balance: ${result.data}")
-        is Result.Error -> println("Error: ${result.message}")
+        is JawalySMSService.Result.Success -> println("Balance: ${result.data}")
+        is JawalySMSService.Result.Error -> println("Error: ${result.message}")
     }
 }
 ```
@@ -111,8 +114,8 @@ lifecycleScope.launch {
 ```kotlin
 lifecycleScope.launch {
     when (val result = smsService.getSenders()) {
-        is Result.Success -> println("Senders: ${result.data}")
-        is Result.Error -> println("Error: ${result.message}")
+        is JawalySMSService.Result.Success -> println("Senders: ${result.data}")
+        is JawalySMSService.Result.Error -> println("Error: ${result.message}")
     }
 }
 ```
@@ -143,16 +146,16 @@ sealed class Result<out T> {
 ```kotlin
 class MainActivity : AppCompatActivity() {
     private lateinit var smsService: JawalySMSService
-    
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        
+
         smsService = JawalySMSService(
             appId = "your_api_key",
             appSecret = "your_api_secret"
         )
-        
+
         // مثال لإرسال رسالة عند الضغط على زر
         sendButton.setOnClickListener {
             lifecycleScope.launch {
@@ -161,10 +164,10 @@ class MainActivity : AppCompatActivity() {
                     numbers = listOf(phoneEditText.text.toString()),
                     sender = senderEditText.text.toString()
                 )
-                
+
                 when (result) {
-                    is Result.Success -> showSuccess("Message sent!")
-                    is Result.Error -> showError(result.message)
+                    is JawalySMSService.Result.Success -> showSuccess("Message sent!")
+                    is JawalySMSService.Result.Error -> showError(result.message)
                 }
             }
         }
@@ -176,5 +179,3 @@ class MainActivity : AppCompatActivity() {
 
 - [توثيق 4Jawaly API](https://4jawaly.com/api-docs)
 - [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html)
-- [الأسئلة الشائعة](../../FAQ.md)
-- [رخصة المشروع](../../LICENSE)

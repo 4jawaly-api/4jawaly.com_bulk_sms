@@ -2,7 +2,7 @@ openapi: 3.0.0
 info:
   title: Jawaly SMS API
   description: API for sending SMS messages, checking balance, and managing senders
-  version: 1.0.0
+  version: 1.2.4
 servers:
   - url: https://api-sms.4jawaly.com/api/v1
     description: Jawaly SMS API Server
@@ -11,6 +11,7 @@ security:
 paths:
   /account/area/sms/send:
     post:
+      operationId: sendSMS
       summary: Send SMS messages
       description: Send SMS messages to multiple recipients
       requestBody:
@@ -21,7 +22,7 @@ paths:
               $ref: '#/components/schemas/SendSMSRequest'
       responses:
         '200':
-          description: Messages sent successfully
+          description: Check job_id and per-message errors before counting accepted recipients.
           content:
             application/json:
               schema:
@@ -30,9 +31,17 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-  
+
   /account/area/me/packages:
     get:
+      operationId: checkBalance
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Collection'
+        - {name: is_active, in: query, schema: {type: integer, enum: [0, 1]}}
+        - {name: order_by, in: query, schema: {type: string}}
+        - {name: order_by_type, in: query, schema: {type: string, enum: [asc, desc]}}
       summary: Get account balance
       description: Retrieve the current balance for the account
       responses:
@@ -47,6 +56,12 @@ paths:
 
   /account/area/senders:
     get:
+      operationId: getSenders
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Collection'
+        - {name: status, in: query, schema: {type: integer, enum: [0, 1]}}
       summary: Get available senders
       description: Retrieve list of available sender names
       responses:
@@ -60,6 +75,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
 
 components:
+  parameters:
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1}}
+    PageSize: {name: page_size, in: query, schema: {type: integer, minimum: 1}}
+    Collection: {name: return_collection, in: query, schema: {type: integer, enum: [0, 1]}}
   securitySchemes:
     basicAuth:
       type: http
@@ -72,6 +91,7 @@ components:
         - messages
       properties:
         messages:
+          minItems: 1
           type: array
           items:
             type: object
@@ -84,6 +104,7 @@ components:
                 type: string
                 description: Message content
               numbers:
+                minItems: 1
                 type: array
                 items:
                   type: string
@@ -98,12 +119,19 @@ components:
         code:
           type: integer
         job_id:
-          type: string
+          oneOf: [{type: string}, {type: integer}]
         messages:
           type: array
           items:
             type: object
             properties:
+              error_numbers:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    number: {type: string}
+                    error: {type: string}
               err_text:
                 type: string
 
@@ -113,22 +141,33 @@ components:
         code:
           type: integer
         total_balance:
-          type: number
+          oneOf: [{type: number}, {type: string}]
+        collection:
+          type: array
+          items: {type: object}
         message:
           type: string
 
+    SenderList:
+      type: array
+      items:
+        type: object
+        properties:
+          sender_name: {type: string}
+          is_default:
+            oneOf: [{type: boolean}, {type: integer}]
     SendersResponse:
       type: object
       properties:
         code:
           type: integer
         items:
-          type: array
-          items:
-            type: object
-            properties:
-              sender_name:
-                type: string
+          oneOf:
+            - $ref: '#/components/schemas/SenderList'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/SenderList'
         message:
           type: string
 

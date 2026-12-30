@@ -1,12 +1,5 @@
-﻿using API_Example.Models;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
+﻿using System;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace API_Example
@@ -16,6 +9,7 @@ namespace API_Example
         public Form1()
         {
             InitializeComponent();
+            txtAPISecret.UseSystemPasswordChar = true;
         }
 
         private void BtnConnect_Click(object sender, EventArgs e)
@@ -24,37 +18,22 @@ namespace API_Example
 
             if (data != null && data.items != null && data.items.data != null)
             {
-                var activeSender = data.items.data.Where(s => s.status == 1).ToList(); ;
+                var activeSender = data.items.data.Where(s => s.status == 1).ToList();
                 cmbSenderNames.DataSource = activeSender;
                 cmbSenderNames2.DataSource = activeSender;
                 MessageBox.Show("تم الاتصال بنجاح | Connected");
             }
             else
             {
-                MessageBox.Show("لم ينم الاتصال | Can not connect");
+                MessageBox.Show("تعذر الاتصال | Connection failed");
             }
         }
 
         private void BtnSend_Click(object sender, EventArgs e)
         {
-            //string[] mobiles = txtMobiles.Text.Split(',');
-
-            //message messages = new message();
-            //messages.text = txtMessage.Text;
-            //messages.numbers=mobiles.ToList();
-
-            //foreach (var mobile in mobiles)
-            //{
-            //    messages.Add(new message()
-            //    {
-            //        text = txtMessage.Text,
-            //        numbers = new List<string>() { mobile }
-            //    });
-            //}
-
             var result = _4jawaly.Send4jawaly(txtAPIkey.Text, txtAPISecret.Text, cmbSenderNames2.Text, txtMobiles.Text, txtMessage.Text);
 
-                MessageBox.Show(result);
+            MessageBox.Show(result);
 
         }
 

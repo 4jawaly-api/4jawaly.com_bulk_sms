@@ -99,6 +99,7 @@ Partial Class Form1
         'txtAPISecret
         '
         Me.txtAPISecret.Location = New System.Drawing.Point(247, 57)
+        Me.txtAPISecret.UseSystemPasswordChar = True
         Me.txtAPISecret.Name = "txtAPISecret"
         Me.txtAPISecret.Size = New System.Drawing.Size(239, 20)
         Me.txtAPISecret.TabIndex = 7

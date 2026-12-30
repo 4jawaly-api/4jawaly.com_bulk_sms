@@ -14,7 +14,7 @@ A PowerBuilder library for integrating with 4Jawaly SMS Gateway.
 ## Setup
 
 ### 1. Add Files to Project
-Import the `.sru` files into your PowerBuilder project.
+Import `n_sms_gateway.sru` first, then its three descendants. The examples use auto-instantiated nonvisual objects and MSXML 6 on Windows. The lightweight response parsers assume the demonstrated response layout. Check the raw `is_response` when the API returns other layouts.
 
 ### 2. Get API Credentials
 Get your `API Key` and `API Secret` from your account at [4jawaly.com](https://4jawaly.com)
@@ -26,7 +26,7 @@ Get your `API Key` and `API Secret` from your account at [4jawaly.com](https://4
 ```powerscript
 // Create send object
 n_sms_send ln_sms
-ln_sms = CREATE n_sms_send
+
 
 // Set credentials
 ln_sms.of_set_credentials("YOUR_API_KEY", "YOUR_API_SECRET")
@@ -44,7 +44,7 @@ End If
 // Send SMS to multiple numbers
 li_result = ln_sms.of_send_sms("966500000000,966500000001,966500000002", "Bulk message", "SENDER_NAME")
 
-DESTROY ln_sms
+
 ```
 
 ### Get Sender Names
@@ -52,7 +52,7 @@ DESTROY ln_sms
 ```powerscript
 // Create senders object
 n_sms_senders ln_senders
-ln_senders = CREATE n_sms_senders
+
 
 // Set credentials
 ln_senders.of_set_credentials("YOUR_API_KEY", "YOUR_API_SECRET")
@@ -78,7 +78,7 @@ End If
 // Status: 1 = active, 2 = inactive
 li_count = ln_senders.of_get_sender_names_filtered(1, "", 1, 50)
 
-DESTROY ln_senders
+
 ```
 
 ### Get Balance
@@ -86,7 +86,7 @@ DESTROY ln_senders
 ```powerscript
 // Create balance object
 n_sms_balance ln_balance
-ln_balance = CREATE n_sms_balance
+
 
 // Set credentials
 ln_balance.of_set_credentials("YOUR_API_KEY", "YOUR_API_SECRET")
@@ -115,7 +115,7 @@ Else
     MessageBox("Error", "Failed to get balance: " + ln_balance.of_get_last_error())
 End If
 
-DESTROY ln_balance
+
 ```
 
 ## Important Notes
@@ -131,7 +131,7 @@ DESTROY ln_balance
 |----------|----------|
 | Send SMS | `POST /account/area/sms/send` |
 | Sender Names | `GET /account/area/senders` |
-| Balance | `GET /account/area/packages` |
+| Balance | `GET /account/area/me/packages` |
 
 ## Support
 

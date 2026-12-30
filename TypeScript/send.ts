@@ -1,45 +1,24 @@
-import axios from 'axios';
-import base64 from 'base-64';
+import sms from '../nodejs/sms.js';
+import type {Sms} from '../nodejs/sms.js';
 
-const app_id = "api key";
-const app_sec = "api secret";
-const app_hash = base64.encode(`${app_id}:${app_sec}`);
+export function sendSMS(input: Sms) {
+  return sms.sendSMS(input);
+}
 
-const messages = {
-  "messages": [
-    {
-      "text": "test",
-      "numbers": ["9665000000"],
-      "sender": "test"
-    }
-  ]
-};
-
-const url = "https://api-sms.4jawaly.com/api/v1/account/area/sms/send";
-const headers = {
-  "Accept": "application/json",
-  "Content-Type": "application/json",
-  "Authorization": `Basic ${app_hash}`
-};
-
-axios.post(url, messages, { headers })
-  .then(response => {
-    const response_json = response.data;
-
-    if (response.status === 200) {
-      if ("err_text" in response_json["messages"][0]) {
-        console.log(response_json["messages"][0]["err_text"]);
-      } else {
-        console.log(`تم الارسال بنجاح job id:${response_json["job_id"]}`);
+if (import.meta.main) {
+  const [flag, sender, message, ...numbers] = process.argv.slice(2);
+  if (flag !== '--send' || !sender || !message || !numbers.length) {
+    console.error('Usage: node send.ts --send SENDER "MESSAGE" NUMBER [NUMBER ...]');
+    process.exitCode = 1;
+  } else {
+    try {
+      console.log((await sendSMS({sender, message, numbers})).job_id);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : 'Send failed');
+      if (error instanceof sms.JawalyError && error.response?.job_id) {
+        console.error('Check job', error.response.job_id, 'before retrying');
       }
-    } else if (response.status === 400) {
-      console.log(response_json["message"]);
-    } else if (response.status === 422) {
-      console.log("نص الرسالة فارغ");
-    } else {
-      console.log(`محظور بواسطة كلاودفلير. Status code: ${response.status}`);
+      process.exitCode = 1;
     }
-  })
-  .catch(error => {
-    console.error(error);
-  });
+  }
+}

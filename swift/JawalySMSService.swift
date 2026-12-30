@@ -1,149 +1,91 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
-class JawalySMSService {
-    private let baseURL = "https://api-sms.4jawaly.com/api/v1/"
-    private let appID: String
-    private let appSecret: String
+final class JawalySMSService {
     private let session: URLSession
-    
-    init(appID: String, appSecret: String) {
-        self.appID = appID
-        self.appSecret = appSecret
-        self.session = URLSession.shared
+    private let authorization: String?
+    private let base = "https://api-sms.4jawaly.com/api/v1/account/area/"
+
+    init(appID: String, appSecret: String, session: URLSession = .shared) {
+        self.session = session
+        let valid = !appID.isEmpty && !appSecret.isEmpty
+        authorization = valid ? "Basic " + Data("\(appID):\(appSecret)".utf8).base64EncodedString() : nil
     }
-    
-    private var authHeader: String {
-        let credentials = "\(appID):\(appSecret)"
-        let encodedCredentials = Data(credentials.utf8).base64EncodedString()
-        return "Basic \(encodedCredentials)"
+
+    private static func failure(_ message: String, code: Int = -1) -> NSError {
+        NSError(domain: "com.4jawaly.sms", code: code, userInfo: [NSLocalizedDescriptionKey: message])
     }
-    
-    func sendSMS(message: String, numbers: [String], sender: String, completion: @escaping (Result<String, Error>) -> Void) {
-        let endpoint = baseURL + "account/area/sms/send"
-        guard let url = URL(string: endpoint) else {
-            completion(.failure(NSError(domain: "Invalid URL", code: -1)))
+
+    private func request<T>(_ path: String, body: [String: Any]? = nil,
+                            decode: @escaping @Sendable ([String: Any]) throws -> T,
+                            completion: @escaping @Sendable (Result<T, Error>) -> Void) {
+        guard let url = URL(string: base + path), let header = authorization else {
+            completion(.failure(Self.failure("Invalid URL or missing credentials")))
             return
         }
-        
-        let messageData: [String: Any] = [
-            "messages": [
-                [
-                    "text": message,
-                    "numbers": numbers,
-                    "sender": sender
-                ]
-            ]
-        ]
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue(header, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: messageData)
-        
-        let task = session.dataTask(with: request) { data, response, error in
-            if let error = error {
-                completion(.failure(error))
-                return
-            }
-            
-            guard let data = data else {
-                completion(.failure(NSError(domain: "No data received", code: -1)))
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    if let jobId = json["job_id"] as? String {
-                        completion(.success(jobId))
-                    } else if let messages = json["messages"] as? [[String: Any]],
-                              let firstMessage = messages.first,
-                              let errText = firstMessage["err_text"] as? String {
-                        completion(.failure(NSError(domain: errText, code: -1)))
-                    }
-                }
-            } catch {
-                completion(.failure(error))
-            }
+        if let body = body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            do { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+            catch { completion(.failure(error)); return }
         }
-        task.resume()
+        session.dataTask(with: request) { data, response, error in
+            completion(Result {
+                if let error = error { throw error }
+                guard let http = response as? HTTPURLResponse else { throw Self.failure("Missing HTTP response") }
+                guard (200..<300).contains(http.statusCode) else {
+                    throw Self.failure("HTTP \(http.statusCode)", code: http.statusCode)
+                }
+                guard let data = data, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                else { throw Self.failure("Expected a JSON object") }
+                if let code = json["code"], String(describing: code) != "200" {
+                    throw Self.failure(json["message"] as? String ?? "API error")
+                }
+                return try decode(json)
+            })
+        }.resume()
     }
-    
-    func checkBalance(completion: @escaping (Result<Double, Error>) -> Void) {
-        let endpoint = baseURL + "account/area/me/packages"
-        guard let url = URL(string: endpoint) else {
-            completion(.failure(NSError(domain: "Invalid URL", code: -1)))
+
+    func sendSMS(message: String, numbers: [String], sender: String,
+                 completion: @escaping @Sendable (Result<String, Error>) -> Void) {
+        guard !numbers.isEmpty, ([message, sender] + numbers).allSatisfy({
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) else {
+            completion(.failure(Self.failure("Message, sender and recipients are required")))
             return
         }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        
-        let task = session.dataTask(with: request) { data, response, error in
-            if let error = error {
-                completion(.failure(error))
-                return
+        let sms: [String: Any] = ["text": message, "numbers": numbers, "sender": sender]
+        request("sms/send", body: ["messages": [sms]], decode: { json in
+            if let messages = json["messages"] as? [[String: Any]],
+               let error = messages.first?["err_text"] as? String, !error.isEmpty {
+                throw Self.failure(error)
             }
-            
-            guard let data = data else {
-                completion(.failure(NSError(domain: "No data received", code: -1)))
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let balance = json["total_balance"] as? Double {
-                    completion(.success(balance))
-                } else {
-                    completion(.failure(NSError(domain: "Invalid response format", code: -1)))
-                }
-            } catch {
-                completion(.failure(error))
-            }
-        }
-        task.resume()
+            let job = json["job_id"] as? String ?? (json["job_id"] as? Int).map(String.init)
+            guard let id = job, !id.isEmpty else { throw Self.failure("Missing job_id") }
+            return id
+        }, completion: completion)
     }
-    
-    func getSenders(completion: @escaping (Result<[String], Error>) -> Void) {
-        let endpoint = baseURL + "account/area/senders"
-        guard let url = URL(string: endpoint) else {
-            completion(.failure(NSError(domain: "Invalid URL", code: -1)))
-            return
-        }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        
-        let task = session.dataTask(with: request) { data, response, error in
-            if let error = error {
-                completion(.failure(error))
-                return
+
+    func checkBalance(completion: @escaping @Sendable (Result<Double, Error>) -> Void) {
+        request("me/packages", decode: { json in
+            guard let value = json["total_balance"], let balance = Double(String(describing: value)),
+                  balance.isFinite else { throw Self.failure("Missing or invalid total_balance") }
+            return balance
+        }, completion: completion)
+    }
+
+    func getSenders(completion: @escaping @Sendable (Result<[String], Error>) -> Void) {
+        request("senders", decode: { json in
+            guard let items = json["items"] as? [[String: Any]] else { throw Self.failure("Missing items") }
+            return try items.map { item in
+                guard let name = item["sender_name"] as? String else { throw Self.failure("Missing sender_name") }
+                return name
             }
-            
-            guard let data = data else {
-                completion(.failure(NSError(domain: "No data received", code: -1)))
-                return
-            }
-            
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let items = json["items"] as? [[String: Any]] {
-                    let senders = items.compactMap { $0["sender_name"] as? String }
-                    completion(.success(senders))
-                } else {
-                    completion(.failure(NSError(domain: "Invalid response format", code: -1)))
-                }
-            } catch {
-                completion(.failure(error))
-            }
-        }
-        task.resume()
+        }, completion: completion)
     }
 }

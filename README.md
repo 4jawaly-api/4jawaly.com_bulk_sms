@@ -1,91 +1,57 @@
-# مكتبة خدمة الرسائل القصيرة - 4Jawaly SMS Service Library - 4Jawaly ایس ایم ایس سروس لائبریری
+# 4Jawaly SMS API | أمثلة فورجوالي
 
-## 🇸🇦 عربي
+أمثلة لإرسال الرسائل النصية والاستعلام عن الرصيد وأسماء المرسلين. اختر لغة مشروعك وابدأ باختبار محلي أو استعلام عن الرصيد قبل إرسال أي رسالة.
 
-### نظرة عامة
-هذا المشروع يوفر مكتبات متعددة للتكامل مع خدمة الرسائل القصيرة من 4Jawaly بلغات برمجة مختلفة.
+| أمثلة المطورين | نقطة البداية |
+| --- | --- |
+| [PHP](php/) | [إرسال دفعات](php/send.php) · [الرصيد](php/Get_balance.php) · [المرسلون](php/Get_SenderName.php) |
+| [Node.js](nodejs/) | [عميل JavaScript](nodejs/sms.js) · [أمثلة TypeScript](TypeScript/) |
+| [Python](python/) | [العميل والإرسال](python/send_sms.py) · [الرصيد](python/Get_Balance.py) · [المرسلون](python/Get_Sender.py) |
+| [Go](golang/) | [العميل](golang/client.go) · [الإرسال](golang/send_sms.go) |
+| [C#](C%23/) | [Windows Forms](C%23/API_Example.sln) · [عميل مشترك](VB/SmsApi.cs) · [ASP.NET MVC](mvc/) |
+| [VB.NET](VB.NET/) | [Windows Forms](VB.NET/API_Example_VB.sln) · [خطوات البناء](VB/) |
 
-### الحصول على API Key و Secret
-1. قم بتسجيل الدخول إلى حسابك على موقع 4Jawaly
-2. اذهب إلى البيانات الشخصية
-3. اضغط على API Token
-4. شاهد [الفيديو التوضيحي](https://youtu.be/oTB6hLbJXPU?si=Zr6-6HsjsKkyHUR6&t=468)
+**تكاملات أخرى** تشمل [Laravel](laravel/) و[Java](java/) و[Android Java وKotlin](android/) و[Swift](swift/) و[Objective-C](objc/) و[Ruby](ruby/) و[Access](access/) و[PowerBuilder](powerbuilder/) و[VB6](VB6/).
 
-### المكتبات المتوفرة
-- Java (للتطبيقات العامة)
-- Kotlin (لتطبيقات Android)
-- Swift (لتطبيقات iOS)
-- Objective-C (لتطبيقات iOS)
-- MS Access (لتطبيقات سطح المكتب)
-- php
-- c#
+## بدء الاستخدام
 
+1. أنشئ بيانات التطبيق من قسم **API Token** في [فورجوالي](https://www.4jawaly.com/). يتوفر [شرح بالفيديو](https://youtu.be/oTB6hLbJXPU?t=468).
+2. اضبط `JAWALY_APP_ID` و`JAWALY_APP_SECRET` على الخادم. راجع ملف كل مثال لمعرفة طريقة تمرير القيم. احتفظ بالمفتاح السري خارج المستودع وتطبيقات العملاء الموزعة.
+3. جرّب الاختبارات التالية من جذر المشروع. تعمل دون رصيد أو مفاتيح حقيقية.
 
-### الوظائف المدعومة
-1. إرسال رسائل SMS
-2. التحقق من الرصيد
-3. جلب قائمة المرسلين
+```sh
+python3 -B -m unittest discover -s python
+node --test nodejs/sms.test.js
+php php/test_sms.php
+(cd golang && go test ./...)
+ruby ruby/test_sms.rb
+```
 
-## 🇬🇧 English
+بعد ضبط متغيرات البيئة، استخدم أحد الأمرين لقراءة بيانات حسابك.
 
-### Overview
-This project provides multiple libraries for integrating with 4Jawaly SMS service in different programming languages.
+```sh
+python3 python/Get_Balance.py
+python3 python/Get_Sender.py
+```
 
-### Getting API Key & Secret
-1. Login to your 4Jawaly account
-2. Go to Personal Information
-3. Click on API Token
-4. Watch the [tutorial video](https://youtu.be/oTB6hLbJXPU?si=Zr6-6HsjsKkyHUR6&t=468)
+**الإرسال الفعلي يخصم من الرصيد.** استخدم اسم مرسل معتمدًا وأرقامًا نصية بصيغة دولية. احتفظ بقيمة `job_id` لتتبّع الطلب. قبول الطلب لا يضمن وصول الرسالة. افحص الأرقام المرفوضة وسجل الطلبات قبل إعادة المحاولة عند انقطاع الاتصال.
 
-### Available Libraries
-- Java (General Applications)
-- Kotlin (Android Applications)
-- Swift (iOS Applications)
-- Objective-C (iOS Applications)
-- MS Access (Desktop Applications)
+## API reference
 
-### Supported Features
-1. Send SMS Messages
-2. Check Balance
-3. Get Senders List
+The samples use HTTP Basic authentication with the application ID and secret. The service root is `https://api-sms.4jawaly.com/api/v1`.
 
-## 🇵🇰 اردو
+| Operation | Method | Path |
+| --- | --- | --- |
+| Submit a message to one or more numbers | POST | `/account/area/sms/send` |
+| Check active packages and balance | GET | `/account/area/me/packages` |
+| List senders | GET | `/account/area/senders` |
 
-### جائزہ
-یہ پروجیکٹ مختلف پروگرامنگ زبانوں میں 4Jawaly SMS سروس کے ساتھ انضمام کے لیے متعدد لائبریریاں فراہم کرتا ہے۔
+Read the [OpenAPI specification](docs/jawaly-api.yaml) and the individual example guides. See [AI tools and automation](https://github.com/4jawaly-api/4jawaly-ai-skills) for MCP, Claude, Cursor, Cline, Windsurf, Copilot, n8n, Make and Zapier.
 
-### API Key اور Secret حاصل کرنا
-1. اپنے 4Jawaly اکاؤنٹ میں لاگ ان کریں
-2. ذاتی معلومات پر جائیں
-3. API Token پر کلک کریں
-4. [ٹیوٹوریل ویڈیو](https://youtu.be/oTB6hLbJXPU?si=Zr6-6HsjsKkyHUR6&t=468) دیکھیں
+## اردو
 
-### دستیاب لائبریریاں
-- Java (عام ایپلیکیشنز)
-- Kotlin (اینڈرائیڈ ایپلیکیشنز)
-- Swift (iOS ایپلیکیشنز)
-- Objective-C (iOS ایپلیکیشنز)
-- MS Access (ڈیسک ٹاپ ایپلیکیشنز)
+اپنی زبان کی مثال منتخب کریں۔ پہلے مقامی ٹیسٹ چلائیں، پھر بیلنس اور بھیجنے والے کا نام چیک کریں۔ اصل پیغام بھیجنے پر رقم کٹ سکتی ہے۔ درخواست کی جانچ کے لیے `job_id` محفوظ رکھیں۔
 
-### معاون خصوصیات
-1. SMS پیغامات بھیجیں
-2. بیلنس چیک کریں
-3. بھیجنے والوں کی فہرست حاصل کریں
+## Source
 
-## المساهمة
-
-نرحب بمساهماتكم! إذا كنت ترغب في المساهمة، يرجى:
-1. عمل Fork للمشروع
-2. إنشاء فرع جديد للميزة
-3. تقديم Pull Request
-
-## الترخيص
-
-هذا المشروع مرخص تحت MIT License - انظر ملف [LICENSE](LICENSE) للتفاصيل.
-
-## الدعم
-
-إذا واجهت أي مشاكل أو لديك أسئلة، يرجى:
-- فتح issue جديد
-- مراجعة [الأسئلة الشائعة](FAQ.md)
-- التواصل مع [دعم 4Jawaly](https://4jawaly.com/contact)
+Independent source copy of [4jawalycom/4jawaly.com_bulk_sms](https://github.com/4jawalycom/4jawaly.com_bulk_sms/tree/534e4f8fc35f47f675f0c584b0c049a04050939d). Build outputs and vendor packages are excluded. Restore dependencies from the corresponding project files. [VB6](VB6/) requires the original COM component.
